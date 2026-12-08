@@ -1,16 +1,27 @@
-# Invoice & Document Extractor Suite 📄🤖
+# Invoice Extractor 📄🤖
 
 [![CI](https://github.com/hoangduc102/invoice_extractor/actions/workflows/ci.yml/badge.svg)](https://github.com/hoangduc102/invoice_extractor/actions/workflows/ci.yml)
 
-A comprehensive suite of Streamlit web applications for extracting structured data from invoices and general documents (PDFs and images) using **LangChain**, **Ollama**, **LangGraph**, and **Docling**.
+Turns invoices (PDF or image) into structured, validated data with a vision LLM, stores the result in PostgreSQL,
+and **measures** how accurate the extraction is instead of assuming it.
 
 ---
 
 ## 📋 Overview
 
-This repository provides a collection of interactive applications designed to demonstrate different architectures for document processing. Whether you want a simple linear extraction workflow, a self-correcting agent that validates its own output, or a schema-configurable extractor that lets you define custom fields on-the-fly, you will find a suitable tool in this suite.
+* **Pipeline** (`core/invoice_pipeline.py`): a LangGraph graph `extract -> parse -> validate -> retry if critical fields are missing`.
+  The model is told to copy values exactly as printed; a retry can only fill gaps, never overwrite what was already read.
+* **Ingestion and storage** (`api/`): FastAPI upload endpoint, input checks (type, size, unreadable files),
+  amount normalization into `NUMERIC(14,2)`, PostgreSQL via SQLAlchemy. Nothing is saved when the LLM call fails.
+* **Evaluation** (`evaluation/`): 13 hand-labelled invoices, normalized scoring, hallucination count, first-pass vs
+  after-retry accuracy and run-to-run consistency. The numbers drove the pipeline changes described [below](#how-the-evaluation-changed-the-pipeline).
+* **Quality gates**: ruff, 110+ pytest tests with a fake LLM, CI that runs the API against a real PostgreSQL container.
+* **Agent workflow**: [`AGENTS.md`](AGENTS.md) gives coding agents the commands, the definition of done and the rules
+  learned from past failures.
+* **Backends**: Ollama (local, free) or Gemini / OpenAI / Anthropic, chosen with one environment variable.
 
-All applications run locally using **Ollama** for privacy and offline capability, supporting both multimodal vision models and text-based parsing.
+The REST API, the Next.js UI and the main Streamlit app (`invoice_extractor.py`) all share the same pipeline.
+The other Streamlit apps are earlier experiments, kept for comparison (Ollama only).
 
 ---
 
@@ -187,7 +198,8 @@ curl -F "file=@example_docs/Simple-Invoice-Template.png" -F "model_name=llava" \
 ### Data model
 The `invoices` table stores the fields people filter on as real columns (`vendor_name`, `invoice_number`,
 `currency`, `status`, plus `total_amount NUMERIC(14,2)` parsed from strings like `"$1,234.50"` or `"1.234,50 EUR"`).
-The full field set lives in a `JSONB` column. Values the model leaves as `N/A` are stored as `NULL`.
+Amount parsing handles `1,234.50` / `1.234,50`, a minus sign before the currency symbol, accounting negatives
+`(1,200.00)`, and zero-decimal currencies (`12.500 VND` = 12500). The full field set lives in a `JSONB` column. Values the model leaves as `N/A` are stored as `NULL`.
 
 Error handling: unsupported type → `415`, file over 10 MB → `413`, unreadable document → `422`,
 Ollama unreachable or model error → `502` (nothing is saved).
@@ -322,8 +334,6 @@ Invoice_Extractor/
 ├── docker-compose.yml   # PostgreSQL + API + web UI + all Streamlit apps
 ├── pyproject.toml       # ruff + pytest config
 ├── requirements-ci.txt  # Lightweight deps for tests/lint (no docling/torch)
-├── .streamlit/
-│   └── config.toml      # Custom Slate Dark theme settings for Streamlit
 ├── example_docs/        # Sample PDFs, images, and statements for testing
 │   ├── Downloadable-PDF-Invoices-Add-On-Samples.pdf
 │   ├── Simple-Invoice-Template.png
@@ -339,10 +349,9 @@ Invoice_Extractor/
 │   ├── invoice-7-0.pdf
 │   ├── novelty-bank-statement.webp
 │   └── wordpress-pdf-invoice-plugin-sample.pdf
-├── .env                # Configured environment variables (Ollama URL, default model)
 ├── .env.example        # Example environment template
 ├── .gitignore          # Git ignore patterns
-├── AGENTS.md           # LLM agent instructions & guidelines
+├── AGENTS.md           # Instructions for coding agents: commands, definition of done, rules
 ├── LICENSE             # MIT License
 ├── app.py              # Basic LangGraph invoice extractor using PyPDF
 ├── docling_app.py      # LangGraph invoice extractor supporting Docling / Multimodal

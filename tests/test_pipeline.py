@@ -79,6 +79,19 @@ def test_normalize_model_output_handles_list_content():
         ("USD 99", Decimal("99")),
         ("-20.00", Decimal("-20.00")),
         ("Total: 300.", Decimal("300")),
+        # Sign before the currency symbol, and accounting-style negatives (credit notes, refunds).
+        ("-$50.00", Decimal("-50.00")),
+        ("$-50.00", Decimal("-50.00")),
+        ("−75.10 EUR", Decimal("-75.10")),
+        ("(1,200.00)", Decimal("-1200.00")),
+        # Zero-decimal currencies: a single dot followed by three digits is a thousands separator.
+        ("12.500 VND", Decimal("12500")),
+        ("1.500.000 ₫", Decimal("1500000")),
+        ("12.500đ", Decimal("12500")),
+        ("¥3.000", Decimal("3000")),
+        ("12.500", Decimal("12.500")),  # no currency: stays a decimal point (US convention)
+        ("12.50 VND", Decimal("12.50")),  # two digits after the dot: not a thousands group
+        ("1 234,56 EUR", Decimal("1234.56")),  # non-breaking space as thousands separator
         ("N/A", None),
         ("", None),
         (None, None),

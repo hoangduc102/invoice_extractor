@@ -170,7 +170,10 @@ def normalize_model_output(content: Any) -> str:
     return str(content)
 
 
-_AMOUNT_RE = re.compile(r"-?\d[\d.,]*")
+_AMOUNT_RE = re.compile(r"\d[\d.,]*")
+# Currencies without minor units: "12.500 VND" is twelve thousand five hundred, not 12.5.
+_ZERO_DECIMAL_CURRENCY_RE = re.compile(r"VND|JPY|KRW|IDR|[₫đ¥₩]", re.IGNORECASE)
+_MINUS_SIGNS = ("-", "−")  # ASCII hyphen-minus and the Unicode minus sign
 
 
 def parse_amount(value: str | None) -> Decimal | None:
@@ -178,13 +181,26 @@ def parse_amount(value: str | None) -> Decimal | None:
     Turn an LLM-produced money string into a Decimal, or None if unparseable.
 
     "$1,234.50" -> 1234.50, "1.234,50 EUR" -> 1234.50, "1,500" -> 1500, "N/A" -> None
+    "-$50.00" -> -50.00, "(1,200.00)" -> -1200.00 (accounting notation), "12.500 VND" -> 12500
     """
     if not value or value.strip().upper() == MISSING_VALUE:
         return None
-    match = _AMOUNT_RE.search(value.replace(" ", ""))
+    compact = value.replace(" ", "").replace(" ", "")
+    match = _AMOUNT_RE.search(compact)
     if not match:
         return None
     number = match.group(0).rstrip(".,")
+    prefix, suffix = compact[: match.start()], compact[match.end() :]
+    negative = any(sign in prefix for sign in _MINUS_SIGNS) or ("(" in prefix and ")" in suffix)
+    zero_decimal = bool(_ZERO_DECIMAL_CURRENCY_RE.search(value))
+
+    amount = _parse_unsigned(number, zero_decimal)
+    if amount is None:
+        return None
+    return -amount if negative else amount
+
+
+def _parse_unsigned(number: str, zero_decimal: bool) -> Decimal | None:
 
     if "," in number and "." in number:
         # Whichever separator comes last is the decimal separator.
@@ -198,6 +214,8 @@ def parse_amount(value: str | None) -> Decimal | None:
         number = number.replace(",", "") if len(tail) == 3 else f"{head.replace(',', '')}.{tail}"
     elif number.count(".") > 1:
         number = number.replace(".", "")  # "1.234.567" -> thousands separators
+    elif zero_decimal and "." in number and len(number.rpartition(".")[2]) == 3:
+        number = number.replace(".", "")  # "12.500 VND" -> 12500
 
     try:
         return Decimal(number)

@@ -45,7 +45,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(
     title="Invoice Extractor API",
     version="1.0.0",
-    description="Extract structured invoice data with a self-correcting LangGraph + Ollama pipeline.",
+    description="Extract structured invoice data with a self-correcting LangGraph pipeline and a vision LLM (Ollama, Gemini, OpenAI or Anthropic).",
     lifespan=lifespan,
 )
 
